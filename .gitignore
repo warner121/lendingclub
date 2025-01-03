@@ -174,3 +174,4 @@ cython_debug/
 examples
 *.zip
 *.csv.gz
+*.parquet.gz
