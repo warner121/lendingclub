@@ -1,5 +1,6 @@
 """Feature lists and preprocessing pipelines."""
 
+import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
@@ -65,3 +66,19 @@ def build_treatment_featurizer() -> Pipeline:
         ])),
         ('scale', StandardScaler()),
     ])
+
+
+def build_dml_controls(df: pd.DataFrame, sub_grade=True, issue_month=True) -> pd.DataFrame:
+    """Unbinned controls for tree based DML, excluding the treatment (interest rate).
+
+    Sub-grade is kept as an ordinal, as `_categorical` would merge the sub-grades, which
+    each hold under 10% of loans. Missing numeric values are left for the trees to handle.
+    """
+    controls = df[BINNED_FEATURES].copy()
+    for col in CATEGORICAL_FEATURES:
+        controls[col] = df[col].astype('category').cat.codes
+    if sub_grade:
+        controls['sub_grade'] = df.sub_grade.astype('category').cat.codes
+    if issue_month:
+        controls['issue_month'] = df.issue_d.dt.year*12 + df.issue_d.dt.month
+    return controls

@@ -78,3 +78,15 @@ def add_quantile_bins(df: pd.DataFrame, columns, q=7) -> pd.DataFrame:
     for col in columns:
         df[f'{col}_qcut'] = pd.qcut(df[col], q=q)
     return df
+
+
+def drop_capped_rates(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop the few loans at exactly 6% whose sub-grade was priced over 1 point higher.
+
+    Their rate wasn't set by the price list. It is probably the 6% cap for US military
+    personnel, applied after the loan was issued. They rarely default, and being so far
+    from the usual price they dominate any estimate which controls for sub-grade.
+    """
+    price = df.groupby(['sub_grade', 'term', 'issue_d']).int_rate.transform('median')
+    capped = (df.int_rate.round(2) == 6) & (price > 7)
+    return df[~capped].reset_index(drop=True)

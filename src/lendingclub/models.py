@@ -2,8 +2,10 @@
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
+from sklearn.ensemble import (
+    HistGradientBoostingClassifier, HistGradientBoostingRegressor,
+    RandomForestClassifier, RandomForestRegressor)
+from sklearn.model_selection import GridSearchCV, KFold, TimeSeriesSplit
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -71,3 +73,34 @@ def compare_rate_effects(df, model, dml, featurizer, treatment_featurizer, delta
         T0=treatment_featurizer.transform(df),
         T1=treatment_featurizer.transform(shifted))
     return naive, causal.reshape(-1)
+
+
+def average_rate_effect(df, controls, delta=-1, seed=0) -> pd.Series:
+    """Average DML effect on default of shifting the interest rate log-odds by `delta`.
+
+    Folds are shuffled rather than in date order, so that the nuisance models see every
+    month and issue date can be used as a control. `rate_explained` is the out-of-fold
+    share of rate variation explained by the controls: the closer to 1, the less is left
+    to estimate the effect from.
+    """
+    from econml.dml import DML
+    from econml.sklearn_extensions.linear_model import StatsModelsLinearRegression
+
+    dml = DML(
+        model_y=HistGradientBoostingClassifier(random_state=seed),
+        model_t=HistGradientBoostingRegressor(max_iter=300, random_state=seed),
+        model_final=StatsModelsLinearRegression(fit_intercept=False),
+        discrete_outcome=True,
+        cv=KFold(3, shuffle=True, random_state=seed),
+        random_state=seed,
+        allow_missing=True,
+    )
+    rate = df.int_logit.to_numpy()
+    dml.fit(Y=df.bad.to_numpy(), T=rate, X=None, W=controls.to_numpy(float), cache_values=True)
+    lower, upper = np.ravel(dml.effect_interval(T0=0, T1=delta, alpha=0.05))
+    return pd.Series({
+        'effect': np.ravel(dml.effect(T0=0, T1=delta))[0],
+        'lower': lower,
+        'upper': upper,
+        'rate_explained': 1 - np.var(dml.residuals_[1])/np.var(rate),
+    })
