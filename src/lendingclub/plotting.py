@@ -25,9 +25,14 @@ def plot_jensenshannon(df_jensenshannon: pd.DataFrame):
     ax.set_ylabel('Jensen-Shannon Divergence')
 
 
-def plot_model_coef(model, height=6, legend='auto'):
-    """Bar chart of model coefficients, coloured by source column."""
+def plot_model_coef(model, height=6, legend='auto', top=None):
+    """Bar chart of model coefficients, coloured by source column.
+
+    `top` limits the chart to the largest coefficients, in order of size.
+    """
     coef = get_coef_frame(model)
+    if top is not None:
+        coef = coef.sort_values('coef', key=abs, ascending=False).head(top)
     fig, ax = plt.subplots(figsize=(12, height))
     sns.barplot(coef, x='coef', y='feat', hue='grp', legend=legend, ax=ax)
     ax.tick_params(axis='x', labelrotation=90)
@@ -92,4 +97,32 @@ def plot_estimates(estimates: pd.DataFrame):
     ax.set_ylim(len(estimates) - 0.5, -0.7)
     _clean_axes(ax, 'x')
     ax.set_xlabel('Change in default rate per +1 point of APR (% points)', color=MUTED)
+    plt.show()
+
+
+def plot_penalty_path(path: pd.DataFrame):
+    """Output of `models.penalty_path` by strength of penalty, one line per penalty type."""
+    panels = {
+        'rate_coef': 'Coefficient of interest rate',
+        'rate_share': 'Share of total coefficients',
+        'auc': 'ROC AUC (mean of folds)',
+    }
+    colors = {'l1': ACCENT, 'l2': '#eb6834'}
+    unpenalised = path[path.penalty == 'none']
+    fig, axes = plt.subplots(1, len(panels), figsize=(13, 4.2))
+    for ax, (column, title) in zip(axes, panels.items()):
+        for penalty, color in colors.items():
+            line = path[path.penalty == penalty].sort_values('C')
+            ax.plot(line.C, line[column], 'o-', color=color, linewidth=2, markersize=8,
+                    markeredgecolor='white', label=penalty.upper())
+        for value in unpenalised[column]:
+            ax.axhline(value, color=MUTED, linewidth=1, linestyle='--', label='no penalty')
+        ax.set_xscale('log')
+        ax.invert_xaxis()
+        _clean_axes(ax, 'y')
+        ax.set_title(title, color=INK, loc='left', fontsize=11)
+        ax.set_xlabel('C (stronger penalty to the right)', color=MUTED)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc='upper center', ncols=3, frameon=False, labelcolor=INK)
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
     plt.show()

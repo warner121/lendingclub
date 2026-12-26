@@ -2,10 +2,12 @@
 
 import numpy as np
 import pandas as pd
+from joblib import Parallel, delayed
 from sklearn.ensemble import (
     HistGradientBoostingClassifier, HistGradientBoostingRegressor,
     RandomForestClassifier, RandomForestRegressor)
-from sklearn.model_selection import GridSearchCV, KFold, TimeSeriesSplit
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import GridSearchCV, KFold, TimeSeriesSplit, cross_val_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -42,6 +44,37 @@ def get_coef_frame(model: Pipeline) -> pd.DataFrame:
     })
     coef = coef.merge(pd.Series(model.feature_names_in_).rename('grp'), how='cross')
     return coef[coef.apply(lambda x: '__'+x.grp in x.feat, axis=1)]
+
+
+def _penalty_fit(X, y, penalty, C, cv, rate):
+    solver = 'liblinear' if penalty == 'l1' else 'lbfgs'
+    params = {'penalty': None} if penalty == 'none' else {'penalty': penalty, 'C': C}
+    estimator = LogisticRegression(solver=solver, **params)
+    folds = cross_val_score(estimator, X, y, cv=cv, scoring='roc_auc')
+    coef = estimator.fit(X, y).coef_[0]
+    return {
+        'penalty': penalty, 'C': C,
+        **{f'auc_fold_{i}': auc for i, auc in enumerate(folds, 1)},
+        'auc': folds.mean(),
+        'features': (coef != 0).sum(),
+        'rate_coef': coef[rate],
+        'rate_share': abs(coef[rate])/np.abs(coef).sum(),
+    }
+
+
+def penalty_path(df, preproc, penalties, cv) -> pd.DataFrame:
+    """Fit a logistic regression for each (penalty, C), where penalty is none, l1 or l2.
+
+    Returns the ROC AUC on each fold, and for a refit on all of `df` the number of
+    features kept, the coefficient of the interest rate and its share of the total
+    absolute coefficients. `df` must be in date order.
+    """
+    pipeline = Pipeline([('preproc', preproc), ('scale', StandardScaler())])
+    X = pipeline.fit_transform(df)
+    rate = list(pipeline.get_feature_names_out()).index('num__int_logit')
+    return pd.DataFrame(Parallel(n_jobs=-1)(
+        delayed(_penalty_fit)(X, df.bad.to_numpy(), penalty, C, cv, rate)
+        for penalty, C in penalties))
 
 
 def build_dml(cv):
