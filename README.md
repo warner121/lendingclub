@@ -16,7 +16,7 @@ See `dataprep.ipynb` for how to download the data, which should be extracted int
 ## Layout
 
 - `dataprep.ipynb`: exploratory data analysis
-- `feature_selection.ipynb`: feature selection and the effect of interest rate on default
+- `feature_selection.ipynb`: what the sub-grade adds to the borrower features, feature selection, and the effect of interest rate on default
 - `repricing.ipynb`: effect of interest rate on default, estimated from changes to Lending Club's price list
 - `src/lendingclub/`
   - `data.py`: loading, cleaning and derived columns

@@ -65,10 +65,13 @@ def filter_matured(df: pd.DataFrame, cutoffs=MATURITY_CUTOFFS) -> pd.DataFrame:
 
 
 def add_model_columns(df: pd.DataFrame) -> pd.DataFrame:
-    """Add the `bad` outcome flag and the log-odds of the interest rate."""
+    """Add the `bad` outcome flag, the log-odds of the interest rate, and the sub-grade
+    as a rank from 1 (A1) to 35 (G5)."""
     df = df.copy(deep=False)
     df['bad'] = df.loan_status.isin(BAD_STATUSES)
     df['int_logit'] = logit(df.int_rate/100)
+    df['sub_grade_rank'] = (
+        5*df.sub_grade.str[0].map('ABCDEFG'.index) + df.sub_grade.str[1].astype(int))
     return df
 
 

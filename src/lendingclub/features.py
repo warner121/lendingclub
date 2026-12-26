@@ -21,12 +21,13 @@ BINNED_FEATURES = [
     'loan_amnt', 'annual_inc', 'acc_open_past_24mths',
 ]
 CATEGORICAL_FEATURES = ['home_ownership', 'purpose', 'term']
-TREATMENT_FEATURES = ['int_logit']
+LENDER_FEATURES = ['sub_grade_rank', 'int_logit']
 
 
 def _binned():
     return Pipeline([
-        ('impute', SimpleImputer(strategy='mean')),
+        # features with no values become constant, for `build_transformer` to remove
+        ('impute', SimpleImputer(strategy='mean', keep_empty_features=True)),
         ('quantile', KBinsDiscretizer(n_bins=3)),
     ])
 
@@ -39,46 +40,31 @@ def _categorical():
 
 
 def build_preprocessor() -> ColumnTransformer:
-    """Preprocessor for the credit risk models, including the interest rate."""
+    """Preprocessor for the credit risk models, including the sub-grade and interest rate."""
     return ColumnTransformer([
         ('bin', _binned(), BINNED_FEATURES),
-        ('num', 'passthrough', TREATMENT_FEATURES),
+        ('num', 'passthrough', LENDER_FEATURES),
         ('cat', _categorical(), CATEGORICAL_FEATURES),
     ])
 
 
-def build_dml_featurizer() -> Pipeline:
-    """Scaled features for DML, excluding the treatment (interest rate)."""
-    return Pipeline([
-        ('preproc', ColumnTransformer([
-            ('bin', _binned(), BINNED_FEATURES),
-            ('cat', _categorical(), CATEGORICAL_FEATURES),
-        ])),
-        ('scale', StandardScaler()),
-    ])
+def build_borrower_frame(df: pd.DataFrame) -> pd.DataFrame:
+    """Unbinned borrower and loan features for tree based models.
 
-
-def build_treatment_featurizer() -> Pipeline:
-    """Scaled treatment (interest rate) for DML."""
-    return Pipeline([
-        ('preproc', ColumnTransformer([
-            ('num', 'passthrough', TREATMENT_FEATURES),
-        ])),
-        ('scale', StandardScaler()),
-    ])
-
-
-def build_dml_controls(df: pd.DataFrame, sub_grade=True, issue_month=True) -> pd.DataFrame:
-    """Unbinned controls for tree based DML, excluding the treatment (interest rate).
-
-    Sub-grade is kept as an ordinal, as `_categorical` would merge the sub-grades, which
-    each hold under 10% of loans. Missing numeric values are left for the trees to handle.
+    Excludes the sub-grade and interest rate, which are set by Lending Club. Missing
+    numeric values are left for the trees to handle.
     """
-    controls = df[BINNED_FEATURES].copy()
+    borrower = df[BINNED_FEATURES].copy()
     for col in CATEGORICAL_FEATURES:
-        controls[col] = df[col].astype('category').cat.codes
-    if sub_grade:
-        controls['sub_grade'] = df.sub_grade.astype('category').cat.codes
-    if issue_month:
-        controls['issue_month'] = df.issue_d.dt.year*12 + df.issue_d.dt.month
-    return controls
+        borrower[col] = df[col].astype('category').cat.codes
+    return borrower
+
+
+def build_dml_controls(df: pd.DataFrame) -> pd.DataFrame:
+    """Controls for DML: borrower and loan features, sub-grade and issue month."""
+    return build_borrower_frame(df).assign(
+        sub_grade_rank=df.sub_grade_rank, issue_month=_issue_month(df))
+
+
+def _issue_month(df):
+    return df.issue_d.dt.year*12 + df.issue_d.dt.month

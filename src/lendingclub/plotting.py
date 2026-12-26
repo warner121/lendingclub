@@ -104,7 +104,7 @@ def plot_penalty_path(path: pd.DataFrame):
     """Output of `models.penalty_path` by strength of penalty, one line per penalty type."""
     panels = {
         'rate_coef': 'Coefficient of interest rate',
-        'rate_share': 'Share of total coefficients',
+        'grade_coef': 'Coefficient of sub-grade',
         'auc': 'ROC AUC (mean of folds)',
     }
     colors = {'l1': ACCENT, 'l2': '#eb6834'}
@@ -113,15 +113,14 @@ def plot_penalty_path(path: pd.DataFrame):
     for ax, (column, title) in zip(axes, panels.items()):
         for penalty, color in colors.items():
             line = path[path.penalty == penalty].sort_values('C')
-            ax.plot(line.C, line[column], 'o-', color=color, linewidth=2, markersize=8,
+            ax.plot(1/line.C, line[column], 'o-', color=color, linewidth=2, markersize=8,
                     markeredgecolor='white', label=penalty.upper())
         for value in unpenalised[column]:
             ax.axhline(value, color=MUTED, linewidth=1, linestyle='--', label='no penalty')
         ax.set_xscale('log')
-        ax.invert_xaxis()
         _clean_axes(ax, 'y')
         ax.set_title(title, color=INK, loc='left', fontsize=11)
-        ax.set_xlabel('C (stronger penalty to the right)', color=MUTED)
+        ax.set_xlabel('Strength of penalty (1/C)', color=MUTED)
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc='upper center', ncols=3, frameon=False, labelcolor=INK)
     fig.tight_layout(rect=(0, 0, 1, 0.93))
