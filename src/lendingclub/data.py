@@ -4,7 +4,6 @@ Preparation functions return a new frame and leave their input unchanged.
 """
 
 import pandas as pd
-from scipy.special import logit
 
 # default paths are relative to the working directory (the repo root for the notebooks)
 ACCEPTED_CSV = 'accepted_2007_to_2018Q4.csv.gz'
@@ -12,10 +11,12 @@ DATA_DICTIONARY = 'LCDataDictionary.xlsx'
 
 DATE_COLUMNS = ['issue_d', 'last_pymnt_d', 'next_pymnt_d', 'earliest_cr_line']
 
-# loans issued before these dates had reached full term by the April 2019 snapshot
+# Loans issued before these dates were due to finish at least two months before the last
+# payments in the snapshot (March 2019). Many of those due later were still being repaid,
+# and dropping them would leave too many which had defaulted early.
 MATURITY_CUTOFFS = {
-    ' 36 months': '2016-04-01',
-    ' 60 months': '2014-04-01',
+    ' 36 months': '2016-02-01',
+    ' 60 months': '2014-02-01',
 }
 
 BAD_STATUSES = [
@@ -23,6 +24,13 @@ BAD_STATUSES = [
     'Does not meet the credit policy. Status:Charged Off',
     'Default',
 ]
+GOOD_STATUSES = [
+    'Fully Paid',
+    'Does not meet the credit policy. Status:Fully Paid',
+]
+
+# loans issued from this date are kept back to test the finished scorecard
+HOLDOUT_START = '2015-07-01'
 
 
 def load_accepted(path=ACCEPTED_CSV, **kwargs) -> pd.DataFrame:
@@ -64,15 +72,36 @@ def filter_matured(df: pd.DataFrame, cutoffs=MATURITY_CUTOFFS) -> pd.DataFrame:
     return df[matured].reset_index(drop=True)
 
 
+def drop_unresolved(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep only loans with a final outcome, either good or bad."""
+    return df[df.loan_status.isin(GOOD_STATUSES + BAD_STATUSES)].reset_index(drop=True)
+
+
 def add_model_columns(df: pd.DataFrame) -> pd.DataFrame:
-    """Add the `bad` outcome flag, the log-odds of the interest rate, and the sub-grade
-    as a rank from 1 (A1) to 35 (G5)."""
+    """Add the `bad` outcome flag, and the sub-grade as a rank from 1 (A1) to 35 (G5)."""
     df = df.copy(deep=False)
     df['bad'] = df.loan_status.isin(BAD_STATUSES)
-    df['int_logit'] = logit(df.int_rate/100)
     df['sub_grade_rank'] = (
         5*df.sub_grade.str[0].map('ABCDEFG'.index) + df.sub_grade.str[1].astype(int))
     return df
+
+
+def load_model_data(columns, path=ACCEPTED_CSV) -> pd.DataFrame:
+    """The modelling sample: matured loans with a final outcome, in date order.
+
+    Reads `columns` of the accepted loans file, along with those which define the sample.
+    """
+    needed = {'issue_d', 'term', 'loan_status', 'sub_grade', 'int_rate'}
+    df = parse_dates(load_accepted(path, usecols=sorted(needed | set(columns))), ['issue_d'])
+    df = drop_capped_rates(filter_matured(drop_missing_issue_date(df)))
+    return add_model_columns(drop_unresolved(df)).sort_values(
+        'issue_d', kind='stable', ignore_index=True)
+
+
+def split_holdout(df: pd.DataFrame, start=HOLDOUT_START):
+    """Split into development loans, and the later loans kept back for the final test."""
+    later = df.issue_d >= start
+    return df[~later].reset_index(drop=True), df[later].reset_index(drop=True)
 
 
 def add_quantile_bins(df: pd.DataFrame, columns, q=7) -> pd.DataFrame:

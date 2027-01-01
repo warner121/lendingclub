@@ -12,18 +12,13 @@ from scipy.stats import t as student_t
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.model_selection import KFold, cross_val_predict
 
-from lendingclub.features import BINNED_FEATURES, CATEGORICAL_FEATURES
-
-RISK_CATEGORICALS = CATEGORICAL_FEATURES + ['emp_length', 'verification_status']
-
-# columns to read from the accepted loans file
-COLUMNS = BINNED_FEATURES + RISK_CATEGORICALS + ['issue_d', 'int_rate', 'loan_status', 'sub_grade']
+from lendingclub.features import build_borrower_frame
 
 # grades F and G are too sparse for monthly comparison
 GRADES = ['A', 'B', 'C', 'D', 'E']
 
-# first month of the main price changes
-REPRICING_DATES = ['2013-07-01', '2013-12-01', '2014-05-01', '2014-11-01', '2015-02-01', '2016-02-01']
+# first month of the main price changes, up to the last with matured loans on both sides
+REPRICING_DATES = ['2013-07-01', '2013-12-01', '2014-05-01', '2014-11-01', '2015-02-01']
 
 # fixed effects as groups of interacted columns
 PANEL_EFFECTS = [['sub_grade', 'term'], ['term', 'month']]
@@ -40,11 +35,8 @@ def predict_borrower_risk(df: pd.DataFrame) -> np.ndarray:
 
     Deliberately excludes the APR, grade and issue date.
     """
-    X = df[BINNED_FEATURES].copy()
-    for col in RISK_CATEGORICALS:
-        X[col] = df[col].astype('category').cat.codes
     return cross_val_predict(
-        HistGradientBoostingClassifier(max_iter=120, random_state=0), X, df.bad,
+        HistGradientBoostingClassifier(max_iter=120, random_state=0), build_borrower_frame(df), df.bad,
         cv=KFold(3, shuffle=True, random_state=0), method='predict_proba')[:, 1]
 
 
