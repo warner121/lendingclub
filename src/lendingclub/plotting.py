@@ -69,19 +69,29 @@ def plot_event_study(study: pd.DataFrame):
 
 
 def plot_estimates(estimates: pd.DataFrame):
-    """Estimates with 95% intervals, one row per index label."""
-    fig, ax = plt.subplots(figsize=(9, 0.6*len(estimates) + 1.2))
-    y = range(len(estimates))
+    """Estimates with 95% intervals, indexed by group and label, under a heading for each
+    group."""
+    rows, headings, y = [], {}, 0
+    for group, members in estimates.groupby(level=0, sort=False):
+        headings[y] = group
+        rows.extend(y + 1 + i for i in range(len(members)))
+        y = rows[-1] + 1.3
+    fig, ax = plt.subplots(figsize=(10, 0.5*y + 1))
     ax.axvline(0, color=MUTED, linewidth=1)
-    ax.hlines(y, estimates.lower, estimates.upper, color=ACCENT, linewidth=2)
-    ax.plot(estimates.estimate, y, 'o', color=ACCENT, markersize=9, markeredgecolor='white')
-    for i, value in enumerate(estimates.estimate):
-        ax.annotate(f'{value:+.2f}', (value, i), xytext=(0, 9), textcoords='offset points',
+    ax.hlines(rows, estimates.lower, estimates.upper, color=ACCENT, linewidth=2)
+    ax.plot(estimates.estimate, rows, 'o', color=ACCENT, markersize=9, markeredgecolor='white')
+    for value, row in zip(estimates.estimate, rows):
+        ax.annotate(f'{value:+.2f}', (value, row), xytext=(0, 8), textcoords='offset points',
                     ha='center', color=INK)
-    ax.set_yticks(y, estimates.index)
-    ax.set_ylim(len(estimates) - 0.5, -0.7)
+    ax.set_yticks(rows, estimates.index.get_level_values(1))
+    ax.set_ylim(rows[-1] + 0.6, -0.5)
     _clean_axes(ax, 'x')
+    for row, group in headings.items():
+        ax.annotate(group, (0, row), xycoords=('figure fraction', 'data'), va='center',
+                    color=INK, weight='bold', annotation_clip=False,
+                    bbox={'facecolor': 'white', 'edgecolor': 'none', 'pad': 2})
     ax.set_xlabel('Change in default rate per +1 point of APR (% points)', color=MUTED)
+    fig.tight_layout()
     plt.show()
 
 
